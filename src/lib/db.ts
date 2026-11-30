@@ -50,7 +50,8 @@ function migrate(db: Database.Database) {
     CREATE TABLE IF NOT EXISTS login_attempts (
       username     TEXT PRIMARY KEY,
       failures     INTEGER NOT NULL DEFAULT 0,
-      locked_until INTEGER
+      locked_until INTEGER,
+      updated_at   INTEGER NOT NULL DEFAULT 0
     );
 
     -- CAPTCHA answers never leave the server. The cookie only carries a random
@@ -72,6 +73,19 @@ function migrate(db: Database.Database) {
   if (!sessionColumns.some((column) => column.name === "last_seen_at")) {
     db.exec("ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0");
   }
+
+  // Rows written by the flat-lockout version have no timestamp; treat them as
+  // fresh so an upgrade does not silently wipe an active lock.
+  const attemptColumns = db
+    .prepare("PRAGMA table_info(login_attempts)")
+    .all() as Array<{ name: string }>;
+  if (!attemptColumns.some((column) => column.name === "updated_at")) {
+    db.exec("ALTER TABLE login_attempts ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0");
+    db.prepare("UPDATE login_attempts SET updated_at = ?").run(Date.now());
+  }
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_login_attempts_updated ON login_attempts(updated_at)",
+  );
 
   // A user table that carries both a hash and the password it hashes makes the
   // hash pointless: any read of the table is a credential dump. The vulnerable

@@ -20,7 +20,7 @@ export default async function LoginPage() {
 
       <h1 className="mt-4 text-2xl font-bold">Login (versão corrigida)</h1>
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-        Consulta parametrizada, hash scrypt, CSRF, CAPTCHA e bloqueio após{" "}
+        Consulta parametrizada, hash scrypt, CSRF, CAPTCHA e bloqueio progressivo após{" "}
         {MAX_ATTEMPTS} tentativas.
       </p>
 
