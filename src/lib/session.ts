@@ -1,29 +1,42 @@
-import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
-import { db } from "./db";
+import {
+  SESSION_IDLE_TTL_MS,
+  createSessionRow,
+  deleteSessionRow,
+  findSessionUser,
+  type SessionUser,
+} from "./session-store";
 
 export const SESSION_COOKIE = "session";
 
-const SESSION_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
+export type { SessionUser };
 
-export type SessionUser = { id: number; username: string };
-
-/** Creates a session row and sets the httpOnly cookie that points at it. */
+/**
+ * Creates a session and points the httpOnly cookie at it.
+ *
+ * Any session the browser was already carrying is destroyed first. That is
+ * session *rotation*: a login must never keep the id the request arrived with,
+ * so a pre-set cookie (session fixation) stops being useful the moment the user
+ * authenticates. It also means logging in as someone else cannot leave the
+ * previous account's session alive in the background.
+ */
 export async function createSession(userId: number): Promise<string> {
-  const id = randomBytes(32).toString("hex");
-  const now = Date.now();
-
-  db.prepare(
-    "INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-  ).run(id, userId, now, now + SESSION_TTL_MS);
-
   const jar = await cookies();
+
+  const previous = jar.get(SESSION_COOKIE)?.value;
+  if (previous) deleteSessionRow(previous);
+
+  const { id } = createSessionRow(userId);
+
   jar.set(SESSION_COOKIE, id, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
     secure: process.env.NODE_ENV === "production",
-    maxAge: SESSION_TTL_MS / 1000,
+    // The cookie's own lifetime tracks the idle window; the absolute ceiling is
+    // enforced server-side, where a client cannot extend it.
+    maxAge: SESSION_IDLE_TTL_MS / 1000,
+    priority: "high",
   });
 
   return id;
@@ -35,28 +48,12 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const id = jar.get(SESSION_COOKIE)?.value;
   if (!id) return null;
 
-  const row = db
-    .prepare(
-      `SELECT users.id AS id, users.username AS username, sessions.expires_at AS expires_at
-         FROM sessions
-         JOIN users ON users.id = sessions.user_id
-        WHERE sessions.id = ?`,
-    )
-    .get(id) as { id: number; username: string; expires_at: number } | undefined;
-
-  if (!row) return null;
-
-  if (row.expires_at < Date.now()) {
-    db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
-    return null;
-  }
-
-  return { id: row.id, username: row.username };
+  return findSessionUser(id);
 }
 
 export async function destroySession(): Promise<void> {
   const jar = await cookies();
   const id = jar.get(SESSION_COOKIE)?.value;
-  if (id) db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+  if (id) deleteSessionRow(id);
   jar.delete(SESSION_COOKIE);
 }

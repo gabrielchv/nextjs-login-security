@@ -42,10 +42,11 @@ function migrate(db: Database.Database) {
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
-      id         TEXT PRIMARY KEY,
-      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at INTEGER NOT NULL,
-      expires_at INTEGER NOT NULL
+      id           TEXT PRIMARY KEY,
+      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at   INTEGER NOT NULL,
+      expires_at   INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS login_attempts (
@@ -64,6 +65,15 @@ function migrate(db: Database.Database) {
       created_at INTEGER NOT NULL
     );
   `);
+
+  // Databases created by an older version predate `last_seen_at`. CREATE TABLE
+  // IF NOT EXISTS does not add columns, so migrate explicitly.
+  const sessionColumns = db
+    .prepare("PRAGMA table_info(sessions)")
+    .all() as Array<{ name: string }>;
+  if (!sessionColumns.some((column) => column.name === "last_seen_at")) {
+    db.exec("ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0");
+  }
 }
 
 // Next.js reloads modules in dev, so the connection is cached on globalThis to
