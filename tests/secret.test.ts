@@ -8,36 +8,38 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { MIN_APP_SECRET_LENGTH, appSecret } from "../src/lib/secret.ts";
 
-const saved = { nodeEnv: process.env.NODE_ENV, appSecret: process.env.APP_SECRET };
+/** NODE_ENV is typed readonly; tests have to drive it anyway. */
+const env = process.env as Record<string, string | undefined>;
+const saved = { nodeEnv: env.NODE_ENV, appSecret: env.APP_SECRET };
 
 beforeEach(() => {
-  delete process.env.APP_SECRET;
-  process.env.NODE_ENV = "test";
+  delete env.APP_SECRET;
+  env.NODE_ENV = "test";
 });
 
 afterEach(() => {
-  if (saved.nodeEnv === undefined) delete process.env.NODE_ENV;
-  else process.env.NODE_ENV = saved.nodeEnv;
+  if (saved.nodeEnv === undefined) delete env.NODE_ENV;
+  else env.NODE_ENV = saved.nodeEnv;
 
-  if (saved.appSecret === undefined) delete process.env.APP_SECRET;
-  else process.env.APP_SECRET = saved.appSecret;
+  if (saved.appSecret === undefined) delete env.APP_SECRET;
+  else env.APP_SECRET = saved.appSecret;
 });
 
 describe("appSecret", () => {
   it("refuses to boot in production without a secret", () => {
-    process.env.NODE_ENV = "production";
+    env.NODE_ENV = "production";
     assert.throws(() => appSecret(), /APP_SECRET is required in production/);
   });
 
   it("refuses a short production secret", () => {
-    process.env.NODE_ENV = "production";
-    process.env.APP_SECRET = "short";
+    env.NODE_ENV = "production";
+    env.APP_SECRET = "short";
     assert.throws(() => appSecret(), /at least 32 bytes/);
   });
 
   it("accepts a long production secret", () => {
-    process.env.NODE_ENV = "production";
-    process.env.APP_SECRET = "x".repeat(MIN_APP_SECRET_LENGTH);
+    env.NODE_ENV = "production";
+    env.APP_SECRET = "x".repeat(MIN_APP_SECRET_LENGTH);
     assert.equal(appSecret().length, MIN_APP_SECRET_LENGTH);
   });
 
