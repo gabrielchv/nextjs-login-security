@@ -1,4 +1,5 @@
-import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { db } from "./db";
 import { appSecret } from "./secret";
 
 export const CAPTCHA_COOKIE = "captcha_challenge";
@@ -7,12 +8,28 @@ export const CAPTCHA_FIELD = "captcha";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no I/O/0/1 lookalikes
 const CODE_LENGTH = 5;
 const TTL_MS = 1000 * 60 * 2;
+
+/**
+ * Guesses allowed against one challenge.
+ *
+ * The answer lives in a 32-character alphabet raised to 5 positions, so an
+ * unlimited number of guesses is a solved problem. Server-side state is what
+ * makes a cap possible at all: the cookie alone cannot count attempts.
+ */
+export const MAX_CAPTCHA_ATTEMPTS = 3;
 const WIDTH = 180;
 const HEIGHT = 60;
 
 export type Captcha = { svg: string; cookieValue: string };
 
-function sign(code: string): string {
+/**
+ * HMAC of the answer, keyed with the server secret.
+ *
+ * Why a MAC rather than a plain hash: a DB dump should not turn the challenge
+ * table into a lookup table for every 5-character code. The secret is not in
+ * the database, so the stored value is useless without it.
+ */
+function hashCode(code: string): string {
   return createHmac("sha256", appSecret()).update(code.toUpperCase()).digest("hex");
 }
 
@@ -67,29 +84,64 @@ function renderSvg(code: string): string {
 }
 
 /**
- * Builds a challenge. The plaintext code never leaves the server: the cookie
- * carries only "hmac.expiresAt", so the client cannot read the answer and
- * cannot forge a cookie for a code of its choosing.
+ * Builds a challenge and stores its answer server-side.
+ *
+ * The previous design put `hmac(code).expiresAt` in the cookie. That is
+ * forge-proof, but it is not brute-force-proof: the client holds a MAC of a
+ * five-character code, so it can test all 33 million candidates offline, with
+ * no server round-trip and no rate limit. Keeping the answer in the database
+ * and the cookie to a random id removes the oracle entirely — there is nothing
+ * in the cookie to test a guess against.
  */
 export function createCaptcha(): Captcha {
   const code = randomCode();
-  return {
-    svg: renderSvg(code),
-    cookieValue: `${sign(code)}.${Date.now() + TTL_MS}`,
-  };
+  const id = randomBytes(16).toString("hex");
+  const now = Date.now();
+
+  // Opportunistic cleanup: expired challenges are no longer useful to anyone.
+  db.prepare("DELETE FROM captcha_challenges WHERE expires_at < ?").run(now);
+  db.prepare(
+    `INSERT INTO captcha_challenges (id, code_hash, expires_at, attempts, created_at)
+     VALUES (?, ?, ?, 0, ?)`,
+  ).run(id, hashCode(code), now + TTL_MS, now);
+
+  return { svg: renderSvg(code), cookieValue: id };
+}
+
+function consume(id: string): void {
+  db.prepare("DELETE FROM captcha_challenges WHERE id = ?").run(id);
 }
 
 export function verifyCaptcha(input: unknown, cookieValue: string | undefined): boolean {
   if (typeof input !== "string" || input.trim().length !== CODE_LENGTH) return false;
   if (!cookieValue) return false;
 
-  const [expectedHmac, expiresAt] = cookieValue.split(".");
-  if (!expectedHmac || !expiresAt) return false;
-  if (Number(expiresAt) < Date.now()) return false;
+  const row = db
+    .prepare(
+      "SELECT code_hash, expires_at, attempts FROM captcha_challenges WHERE id = ?",
+    )
+    .get(cookieValue) as
+    | { code_hash: string; expires_at: number; attempts: number }
+    | undefined;
 
-  const actual = Buffer.from(sign(input.trim()), "hex");
-  const expected = Buffer.from(expectedHmac, "hex");
-  if (actual.length !== expected.length) return false;
+  if (!row) return false;
 
-  return timingSafeEqual(actual, expected);
+  if (row.expires_at < Date.now() || row.attempts >= MAX_CAPTCHA_ATTEMPTS) {
+    consume(cookieValue);
+    return false;
+  }
+
+  // Count the guess before evaluating it, so a crash cannot make it free.
+  db.prepare("UPDATE captcha_challenges SET attempts = attempts + 1 WHERE id = ?").run(
+    cookieValue,
+  );
+
+  const actual = Buffer.from(hashCode(input.trim()), "hex");
+  const expected = Buffer.from(row.code_hash, "hex");
+  const matches =
+    actual.length === expected.length && timingSafeEqual(actual, expected);
+
+  // Single use either way: the caller has spent the challenge.
+  consume(cookieValue);
+  return matches;
 }

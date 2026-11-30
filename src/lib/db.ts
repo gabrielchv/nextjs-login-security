@@ -53,6 +53,16 @@ function migrate(db: Database.Database) {
       failures     INTEGER NOT NULL DEFAULT 0,
       locked_until INTEGER
     );
+
+    -- CAPTCHA answers never leave the server. The cookie only carries a random
+    -- id, so there is no MAC in the client's hands to brute-force offline.
+    CREATE TABLE IF NOT EXISTS captcha_challenges (
+      id         TEXT PRIMARY KEY,
+      code_hash  TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      attempts   INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
   `);
 }
 
