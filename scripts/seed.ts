@@ -18,10 +18,10 @@ const reset = db.transaction(() => {
   db.prepare("DELETE FROM users").run();
 
   const insert = db.prepare(
-    "INSERT INTO users (username, password_hash, password_plain) VALUES (?, ?, ?)",
+    "INSERT INTO users (username, password_hash) VALUES (?, ?)",
   );
   for (const user of DEMO_USERS) {
-    insert.run(user.username, hashPassword(user.password), user.password);
+    insert.run(user.username, hashPassword(user.password));
   }
 });
 

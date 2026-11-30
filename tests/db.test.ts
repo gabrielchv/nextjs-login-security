@@ -28,6 +28,14 @@ describe("database connection", () => {
     assert.ok(names.includes("users"));
     assert.ok(names.includes("sessions"));
     assert.ok(names.includes("login_attempts"));
+    assert.ok(names.includes("captcha_challenges"));
+
+    // The password column is a hash. Keeping the plaintext next to it would
+    // make the hash decorative.
+    const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{
+      name: string;
+    }>;
+    assert.equal(userColumns.some((column) => column.name === "password_plain"), false);
   });
 
   it("does not point at the checked-in dev database", async () => {

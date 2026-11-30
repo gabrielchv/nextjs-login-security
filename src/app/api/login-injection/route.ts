@@ -13,7 +13,8 @@ import { createSession } from "@/lib/session";
  * /api/login in exactly three ways, each of them a deliberate flaw:
  *
  *   1. the username and password are concatenated straight into the SQL string;
- *   2. the password is compared against a plaintext column;
+ *   2. the password is compared as text against the stored hash, so the column
+ *      never matches and the form is only "bypassable", never usable;
  *   3. there is no lockout and no CAPTCHA, so the attack can be automated.
  *
  * CSRF protection is kept so that the only interesting difference against the
@@ -33,10 +34,12 @@ export async function POST(request: Request) {
   const username = typeof body?.username === "string" ? body.username : "";
   const password = typeof body?.password === "string" ? body.password : "";
 
-  // VULNERABLE: raw string interpolation.
+  // VULNERABLE: raw string interpolation. The password predicate compares a
+  // literal against a scrypt hash, so it never matches; the injection payloads
+  // still work because they remove the predicate with a comment.
   const sql =
     `SELECT id, username FROM users ` +
-    `WHERE username = '${username}' AND password_plain = '${password}'`;
+    `WHERE username = '${username}' AND password_hash = '${password}'`;
 
   let user: { id: number; username: string } | undefined;
   try {

@@ -6,7 +6,6 @@ export type UserRow = {
   id: number;
   username: string;
   password_hash: string;
-  password_plain: string;
 };
 
 /**
@@ -37,8 +36,7 @@ function migrate(db: Database.Database) {
     CREATE TABLE IF NOT EXISTS users (
       id            INTEGER PRIMARY KEY AUTOINCREMENT,
       username      TEXT UNIQUE NOT NULL,
-      password_hash TEXT NOT NULL,
-      password_plain TEXT NOT NULL
+      password_hash TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -73,6 +71,17 @@ function migrate(db: Database.Database) {
     .all() as Array<{ name: string }>;
   if (!sessionColumns.some((column) => column.name === "last_seen_at")) {
     db.exec("ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0");
+  }
+
+  // A user table that carries both a hash and the password it hashes makes the
+  // hash pointless: any read of the table is a credential dump. The vulnerable
+  // demo route never needed the plaintext — its payloads bypass the password
+  // predicate with a comment — so the column is dropped, data and all.
+  const userColumns = db
+    .prepare("PRAGMA table_info(users)")
+    .all() as Array<{ name: string }>;
+  if (userColumns.some((column) => column.name === "password_plain")) {
+    db.exec("ALTER TABLE users DROP COLUMN password_plain");
   }
 }
 

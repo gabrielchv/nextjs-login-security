@@ -58,7 +58,7 @@ export async function POST(request: Request) {
 
   // 4. Parameterised query: the input is bound, never concatenated into SQL.
   const user = db
-    .prepare("SELECT id, username, password_hash, password_plain FROM users WHERE username = ?")
+    .prepare("SELECT id, username, password_hash FROM users WHERE username = ?")
     .get(username) as UserRow | undefined;
 
   // 5. Constant-time scrypt verification. This runs for every request, even

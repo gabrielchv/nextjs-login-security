@@ -26,8 +26,8 @@ async function setup() {
 
 async function seedUser(db: Awaited<ReturnType<typeof setup>>["db"]): Promise<number> {
   const result = db
-    .prepare("INSERT INTO users (username, password_hash, password_plain) VALUES (?, ?, ?)")
-    .run(`user-${Math.random()}`, "unused:hash", "unused");
+    .prepare("INSERT INTO users (username, password_hash) VALUES (?, ?)")
+    .run(`user-${Math.random()}`, "unused:hash");
   return Number(result.lastInsertRowid);
 }
 
