@@ -33,3 +33,27 @@ export function verifyCsrfToken(
   if (!fromCookie) return false;
   return safeEqual(submitted, fromCookie);
 }
+
+/**
+ * Origin check as defence in depth, in front of the token check.
+ *
+ * Browsers attach `Origin` to every cross-origin POST, so a mismatch is
+ * conclusive. A missing header is not a bypass: a request that carries the
+ * session cookie automatically can only come from a browser, and browsers set
+ * at least `Sec-Fetch-Site` in current versions. Non-browser clients (curl, the
+ * smoke test) send neither and must keep working — they cannot be tricked into
+ * attaching a victim's cookie in the first place.
+ */
+export function isSameOriginRequest(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      return new URL(origin).host === new URL(request.url).host;
+    } catch {
+      return false;
+    }
+  }
+
+  const site = request.headers.get("sec-fetch-site");
+  return site === null || site === "same-origin" || site === "none";
+}

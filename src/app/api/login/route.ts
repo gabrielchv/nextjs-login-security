@@ -1,7 +1,13 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { CAPTCHA_COOKIE, CAPTCHA_FIELD, verifyCaptcha } from "@/lib/captcha";
-import { CSRF_COOKIE, CSRF_FIELD, verifyCsrfToken } from "@/lib/csrf";
+import {
+  CSRF_COOKIE,
+  CSRF_FIELD,
+  isSameOriginRequest,
+  verifyCsrfToken,
+} from "@/lib/csrf";
+import { rotateCsrfToken } from "@/lib/csrf-server";
 import { db, type UserRow } from "@/lib/db";
 import { isJsonRequest, jsonResponse } from "@/lib/http";
 import { verifyPasswordOrDecoy } from "@/lib/password";
@@ -18,6 +24,10 @@ export async function POST(request: Request) {
       { error: "Envie o corpo como application/json." },
       { status: 415 },
     );
+  }
+
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse({ error: "Origem não permitida." }, { status: 403 });
   }
 
   const body = await request.json().catch(() => ({}));
@@ -99,5 +109,9 @@ export async function POST(request: Request) {
   clearFailures(username);
   await createSession(user.id);
 
-  return jsonResponse({ ok: true, username: user.username }, { status: 200 });
+  // The pre-login token belonged to an anonymous visitor; issue a fresh one for
+  // the authenticated session.
+  const csrfToken = await rotateCsrfToken();
+
+  return jsonResponse({ ok: true, username: user.username, csrfToken }, { status: 200 });
 }

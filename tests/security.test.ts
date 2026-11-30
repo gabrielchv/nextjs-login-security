@@ -9,7 +9,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { generateCsrfToken, safeEqual, verifyCsrfToken } from "../src/lib/csrf.ts";
+import {
+  generateCsrfToken,
+  isSameOriginRequest,
+  safeEqual,
+  verifyCsrfToken,
+} from "../src/lib/csrf.ts";
 import { hashPassword, verifyPassword, verifyPasswordOrDecoy } from "../src/lib/password.ts";
 
 /** Median of a repeated measurement, in milliseconds. */
@@ -102,5 +107,30 @@ describe("csrf", () => {
     assert.equal(verifyCsrfToken("", token), false);
     assert.equal(verifyCsrfToken(123, token), false);
     assert.equal(verifyCsrfToken(generateCsrfToken(), token), false);
+  });
+});
+
+describe("isSameOriginRequest", () => {
+  const target = "http://localhost:3000/api/login";
+
+  it("accepts a matching Origin", () => {
+    const request = new Request(target, { headers: { origin: "http://localhost:3000" } });
+    assert.equal(isSameOriginRequest(request), true);
+  });
+
+  it("rejects a foreign Origin", () => {
+    for (const origin of ["https://evil.example", "http://localhost:3001", "null"]) {
+      const request = new Request(target, { headers: { origin } });
+      assert.equal(isSameOriginRequest(request), false, origin);
+    }
+  });
+
+  it("rejects a cross-site Sec-Fetch-Site when Origin is absent", () => {
+    const request = new Request(target, { headers: { "sec-fetch-site": "cross-site" } });
+    assert.equal(isSameOriginRequest(request), false);
+  });
+
+  it("accepts a request with no browser headers (curl, smoke test)", () => {
+    assert.equal(isSameOriginRequest(new Request(target)), true);
   });
 });
