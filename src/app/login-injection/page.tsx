@@ -1,9 +1,14 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { InjectionLoginForm } from "@/components/InjectionLoginForm";
 import { CSRF_COOKIE } from "@/lib/csrf";
 
 export default async function LoginInjectionPage() {
+  // The page and its API are a matched pair: hiding only one leaves the other
+  // reachable by URL.
+  if (process.env.NODE_ENV === "production") notFound();
+
   const csrfToken = (await cookies()).get(CSRF_COOKIE)?.value ?? "";
 
   return (

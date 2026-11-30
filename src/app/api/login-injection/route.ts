@@ -21,6 +21,13 @@ import { createSession } from "@/lib/session";
  * hardened route is the query construction itself.
  */
 export async function POST(request: Request) {
+  // The demonstration exists to be attacked. That is fine on a laptop and is a
+  // live SQL injection endpoint anywhere else, so it is not reachable in a
+  // production build at all — no CSRF, no parsing, no database touch.
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+
   const body = await request.json().catch(() => ({}));
   const jar = await cookies();
 
