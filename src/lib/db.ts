@@ -9,12 +9,24 @@ export type UserRow = {
   password_plain: string;
 };
 
-const DB_PATH = path.join(process.cwd(), "data", "app.db");
+/**
+ * Default location for the demo database. `DATABASE_PATH` overrides it so a
+ * deployment (or a test) can keep state somewhere other than the working
+ * directory — the alternative is tests and a dev server writing to the same
+ * file, which makes a test's cleanup step destroy the server's accounts.
+ */
+const DB_PATH = process.env.DATABASE_PATH
+  ? path.resolve(process.env.DATABASE_PATH)
+  : path.join(process.cwd(), "data", "app.db");
 
 function createConnection(): Database.Database {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   const db = new Database(DB_PATH);
   db.pragma("journal_mode = WAL");
+  // Two processes (the dev server and a CLI/seed run, or two server workers)
+  // can touch the file at once. Wait for the write lock instead of failing
+  // immediately with SQLITE_BUSY.
+  db.pragma("busy_timeout = 5000");
   db.pragma("foreign_keys = ON");
   migrate(db);
   return db;
