@@ -18,6 +18,8 @@ export async function GET() {
     headers: {
       "Content-Type": "image/svg+xml",
       "Cache-Control": "no-store, max-age=0",
+      // The SVG is inert markup; make sure nothing tries to sniff it otherwise.
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
     },
   });
 }

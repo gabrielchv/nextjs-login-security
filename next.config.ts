@@ -27,6 +27,18 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // No other origin should be able to embed or read these responses.
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+  { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
+];
+
+/**
+ * Routes whose body is a snapshot of the current session. Caching one of them
+ * — in a browser, a proxy or a CDN — leaks or resurrects state that belongs to
+ * a single request.
+ */
+const nonCacheable = [
+  { key: "Cache-Control", value: "no-store, max-age=0" },
 ];
 
 const nextConfig: NextConfig = {
@@ -36,6 +48,18 @@ const nextConfig: NextConfig = {
   async headers() {
     const production = process.env.NODE_ENV === "production";
     return [
+      {
+        source: "/api/:path*",
+        headers: nonCacheable,
+      },
+      {
+        source: "/dashboard",
+        headers: nonCacheable,
+      },
+      {
+        source: "/login",
+        headers: nonCacheable,
+      },
       {
         source: "/:path*",
         headers: [

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { CAPTCHA_COOKIE, CAPTCHA_FIELD, verifyCaptcha } from "@/lib/captcha";
 import { CSRF_COOKIE, CSRF_FIELD, verifyCsrfToken } from "@/lib/csrf";
 import { db, type UserRow } from "@/lib/db";
+import { isJsonRequest, jsonResponse } from "@/lib/http";
 import { verifyPasswordOrDecoy } from "@/lib/password";
 import { attemptsLeft, checkLock, clearFailures, registerFailure } from "@/lib/ratelimit";
 import { createSession } from "@/lib/session";
@@ -12,12 +13,19 @@ import { createSession } from "@/lib/session";
  * CSRF -> CAPTCHA -> lockout -> parameterised lookup -> constant-time hash check.
  */
 export async function POST(request: Request) {
+  if (!isJsonRequest(request)) {
+    return jsonResponse(
+      { error: "Envie o corpo como application/json." },
+      { status: 415 },
+    );
+  }
+
   const body = await request.json().catch(() => ({}));
   const jar = await cookies();
 
   // 1. CSRF: the submitted token must match the httpOnly cookie.
   if (!verifyCsrfToken(body?.[CSRF_FIELD], jar.get(CSRF_COOKIE)?.value)) {
-    return NextResponse.json(
+    return jsonResponse(
       { error: "Token CSRF inválido ou ausente." },
       { status: 403 },
     );
@@ -28,7 +36,7 @@ export async function POST(request: Request) {
   jar.delete(CAPTCHA_COOKIE);
 
   if (!verifyCaptcha(body?.[CAPTCHA_FIELD], captchaCookie)) {
-    return NextResponse.json(
+    return jsonResponse(
       { error: "CAPTCHA incorreto ou expirado." },
       { status: 400 },
     );
@@ -38,7 +46,7 @@ export async function POST(request: Request) {
   const password = typeof body?.password === "string" ? body.password : "";
 
   if (!username || !password) {
-    return NextResponse.json(
+    return jsonResponse(
       { error: "Usuário e senha são obrigatórios." },
       { status: 400 },
     );
@@ -47,9 +55,9 @@ export async function POST(request: Request) {
   // 3. Lockout: checked before touching the users table.
   const lock = checkLock(username);
   if (lock.locked) {
-    return NextResponse.json(
+    return jsonResponse(
       {
-        error: `Conta bloqueada por excesso de tentativas. Tente de novo em ${Math.ceil(lock.retryAfterSeconds / 60)} min.`,
+        error: `Tentativas demais. Tente de novo em ${lock.retryAfterSeconds}s.`,
         retryAfterSeconds: lock.retryAfterSeconds,
       },
       { status: 429, headers: { "Retry-After": String(lock.retryAfterSeconds) } },
@@ -70,18 +78,26 @@ export async function POST(request: Request) {
 
   if (!ok || !user) {
     const afterFailure = registerFailure(username);
-    return NextResponse.json(
+    return jsonResponse(
       {
         error: "Usuário ou senha inválidos.",
         attemptsLeft: afterFailure.locked ? 0 : attemptsLeft(username),
         locked: afterFailure.locked,
+        ...(afterFailure.locked
+          ? { retryAfterSeconds: afterFailure.retryAfterSeconds }
+          : {}),
       },
-      { status: afterFailure.locked ? 429 : 401 },
+      {
+        status: afterFailure.locked ? 429 : 401,
+        ...(afterFailure.locked
+          ? { headers: { "Retry-After": String(afterFailure.retryAfterSeconds) } }
+          : {}),
+      },
     );
   }
 
   clearFailures(username);
   await createSession(user.id);
 
-  return NextResponse.json({ ok: true, username: user.username });
+  return jsonResponse({ ok: true, username: user.username }, { status: 200 });
 }
