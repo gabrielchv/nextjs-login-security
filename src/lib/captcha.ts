@@ -10,13 +10,15 @@ const CODE_LENGTH = 5;
 const TTL_MS = 1000 * 60 * 2;
 
 /**
- * Guesses allowed against one challenge.
+ * A challenge accepts one guess.
  *
- * The answer lives in a 32-character alphabet raised to 5 positions, so an
- * unlimited number of guesses is a solved problem. Server-side state is what
- * makes a cap possible at all: the cookie alone cannot count attempts.
+ * With the answer held server-side the cookie carries only a random id, so the
+ * code cannot be brute-forced offline; and every attempt consumes the row, so
+ * there is no online window either. The `attempts` column remains in the schema
+ * from the earlier three-guess design, but a second attempt never finds a row to
+ * count against.
  */
-export const MAX_CAPTCHA_ATTEMPTS = 3;
+export const MAX_CAPTCHA_ATTEMPTS = 1;
 const WIDTH = 180;
 const HEIGHT = 60;
 

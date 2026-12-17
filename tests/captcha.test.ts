@@ -36,20 +36,19 @@ describe("captcha", () => {
     assert.equal(verifyCaptcha(code, cookieValue), false);
   });
 
-  it("caps wrong guesses instead of allowing an online brute force", async () => {
-    const { createCaptcha, verifyCaptcha, MAX_CAPTCHA_ATTEMPTS } = await import(
-      "../src/lib/captcha.ts"
-    );
+  it("allows exactly one guess per challenge", async () => {
+    // A wrong guess consumes the challenge, so a second attempt — even with the
+    // right code — finds no row. The previous version of this test looped
+    // MAX_CAPTCHA_ATTEMPTS times expecting a counter to stop it, but every
+    // iteration after the first already hit a missing row; it passed vacuously.
+    const { createCaptcha, verifyCaptcha } = await import("../src/lib/captcha.ts");
     const { svg, cookieValue } = createCaptcha();
     const code = codeFromSvg(svg);
 
     const wrong = code === "AAAAA" ? "BBBBB" : "AAAAA";
-    for (let attempt = 0; attempt < MAX_CAPTCHA_ATTEMPTS; attempt += 1) {
-      assert.equal(verifyCaptcha(wrong, cookieValue), false);
-    }
+    assert.equal(verifyCaptcha(wrong, cookieValue), false);
 
-    // Out of attempts: even the right answer is refused, and the row is gone.
-    assert.equal(verifyCaptcha(code, cookieValue), false);
+    // The row is gone: the correct answer is now refused too.
     assert.equal(verifyCaptcha(code, cookieValue), false);
   });
 
