@@ -23,7 +23,7 @@ export default async function LoginInjectionPage() {
         <p className="font-semibold">Vulnerável de propósito</p>
         <p className="mt-1">
           Esta rota monta a query concatenando o que você digita e compara a senha
-          contra uma coluna em texto puro.
+          como texto contra o hash guardado — além de não ter bloqueio nem CAPTCHA.
         </p>
       </div>
 

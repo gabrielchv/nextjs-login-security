@@ -10,7 +10,7 @@ const CARDS = [
       "Query parametrizada (prepared statement)",
       "Senha guardada como hash scrypt com salt",
       "Token CSRF conferido a cada POST",
-      "Bloqueio de 15 min após 5 tentativas erradas",
+      "Bloqueio escalonado (30s a 15 min) após 5 tentativas erradas",
       "CAPTCHA de uso único gerado no servidor",
     ],
   },
@@ -20,7 +20,7 @@ const CARDS = [
     tone: "border-red-300 dark:border-red-900",
     items: [
       "Usuário e senha concatenados direto na string SQL",
-      "Senha comparada contra coluna em texto puro",
+      "Senha comparada como texto contra o hash (nunca casa; os payloads removem o predicado)",
       "Sem bloqueio por tentativas",
       "Sem CAPTCHA",
       "Mostra a query montada para você ver o ataque",
