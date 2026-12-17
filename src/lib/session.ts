@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import {
-  SESSION_IDLE_TTL_MS,
+  SESSION_ABSOLUTE_TTL_MS,
   createSessionRow,
   deleteSessionRow,
   findSessionUser,
@@ -33,9 +33,13 @@ export async function createSession(userId: number): Promise<string> {
     sameSite: "lax",
     path: "/",
     secure: process.env.NODE_ENV === "production",
-    // The cookie's own lifetime tracks the idle window; the absolute ceiling is
-    // enforced server-side, where a client cannot extend it.
-    maxAge: SESSION_IDLE_TTL_MS / 1000,
+    // The cookie lives for the absolute ceiling, not the idle window. It is
+    // minted once here and cannot be refreshed from a server component, so a
+    // 30-minute cookie timed the whole session out at 30 minutes even while the
+    // user was active and the server-side `last_seen_at` was being touched —
+    // the sliding idle window never got a chance to slide. The idle rule is
+    // enforced server-side by `findSessionUser`, where it applies per request.
+    maxAge: SESSION_ABSOLUTE_TTL_MS / 1000,
     priority: "high",
   });
 
