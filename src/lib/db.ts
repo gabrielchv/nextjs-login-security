@@ -87,6 +87,14 @@ function migrate(db: Database.Database) {
     "CREATE INDEX IF NOT EXISTS idx_login_attempts_updated ON login_attempts(updated_at)",
   );
 
+  // Every GET /api/captcha inserts a challenge and runs a cleanup DELETE keyed on
+  // `expires_at`, and creating a session runs a cleanup DELETE keyed on
+  // `expires_at` / `last_seen_at`. Without an index each is a full table scan on
+  // an unauthenticated request — and the captcha table grows with every visit.
+  db.exec("CREATE INDEX IF NOT EXISTS idx_captcha_expires ON captcha_challenges(expires_at)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_last_seen ON sessions(last_seen_at)");
+
   // A user table that carries both a hash and the password it hashes makes the
   // hash pointless: any read of the table is a credential dump. The vulnerable
   // demo route never needed the plaintext — its payloads bypass the password

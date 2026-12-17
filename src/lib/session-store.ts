@@ -37,9 +37,18 @@ export function deleteSessionRow(id: string): void {
 
 /** Removes rows that can no longer authenticate anyone. */
 export function pruneExpiredSessions(now = Date.now()): number {
+  // Rows written before `last_seen_at` existed carry 0; `findSessionUser` falls
+  // back to `created_at` for those, so the prune must too — otherwise a legacy
+  // session that still authenticates is deleted by the next login's housekeeping.
+  const idleCutoff = now - SESSION_IDLE_TTL_MS;
   const result = db
-    .prepare("DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?")
-    .run(now, now - SESSION_IDLE_TTL_MS);
+    .prepare(
+      `DELETE FROM sessions
+       WHERE expires_at <= ?
+          OR (last_seen_at > 0 AND last_seen_at <= ?)
+          OR (last_seen_at = 0 AND created_at <= ?)`,
+    )
+    .run(now, idleCutoff, idleCutoff);
   return result.changes;
 }
 
