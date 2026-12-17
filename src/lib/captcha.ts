@@ -19,6 +19,9 @@ const TTL_MS = 1000 * 60 * 2;
  * count against.
  */
 export const MAX_CAPTCHA_ATTEMPTS = 1;
+
+/** Live challenges kept at once; older ones are dropped on the next request. */
+export const MAX_LIVE_CHALLENGES = 5000;
 const WIDTH = 180;
 const HEIGHT = 60;
 
@@ -102,6 +105,21 @@ export function createCaptcha(): Captcha {
 
   // Opportunistic cleanup: expired challenges are no longer useful to anyone.
   db.prepare("DELETE FROM captcha_challenges WHERE expires_at < ?").run(now);
+
+  // Live challenges are capped. `GET /api/captcha` is unauthenticated and every
+  // call inserts a row, so a loop inside the two-minute TTL would grow the table
+  // without bound (and every call also triggers the cleanup scan above).
+  // Dropping the oldest beyond the cap bounds both at the cost of forcing a
+  // fresh challenge on the least recent visitor.
+  db.prepare(
+    `DELETE FROM captcha_challenges
+     WHERE id IN (
+       SELECT id FROM captcha_challenges
+       ORDER BY created_at ASC
+       LIMIT MAX(0, (SELECT COUNT(*) FROM captcha_challenges) - ?)
+     )`,
+  ).run(MAX_LIVE_CHALLENGES);
+
   db.prepare(
     `INSERT INTO captcha_challenges (id, code_hash, expires_at, attempts, created_at)
      VALUES (?, ?, ?, 0, ?)`,
