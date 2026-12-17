@@ -1,7 +1,14 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { CSRF_COOKIE, CSRF_FIELD, verifyCsrfToken } from "@/lib/csrf";
+import {
+  CSRF_COOKIE,
+  CSRF_FIELD,
+  isSameOriginRequest,
+  verifyCsrfToken,
+} from "@/lib/csrf";
+import { rotateCsrfToken } from "@/lib/csrf-server";
 import { db } from "@/lib/db";
+import { isJsonRequest, jsonResponse } from "@/lib/http";
 import { createSession } from "@/lib/session";
 
 /**
@@ -28,11 +35,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
+  // The same JSON-only, Origin and CSRF-rotation guards as the hardened route,
+  // so the only interesting difference really is the query construction — as the
+  // comment above claims. Skipping them here also meant a successful injection
+  // kept the anonymous visitor's CSRF token while authenticated.
+  if (!isJsonRequest(request)) {
+    return jsonResponse({ error: "Envie o corpo como application/json." }, { status: 415 });
+  }
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse({ error: "Origem não permitida." }, { status: 403 });
+  }
+
   const body = await request.json().catch(() => ({}));
   const jar = await cookies();
 
   if (!verifyCsrfToken(body?.[CSRF_FIELD], jar.get(CSRF_COOKIE)?.value)) {
-    return NextResponse.json(
+    return jsonResponse(
       { error: "Token CSRF inválido ou ausente." },
       { status: 403 },
     );
@@ -65,5 +83,6 @@ export async function POST(request: Request) {
   }
 
   await createSession(user.id);
-  return NextResponse.json({ ok: true, username: user.username, sql });
+  const csrfToken = await rotateCsrfToken();
+  return jsonResponse({ ok: true, username: user.username, sql, csrfToken }, { status: 200 });
 }
