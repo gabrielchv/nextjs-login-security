@@ -98,3 +98,25 @@ describe("login lockout", () => {
     assert.equal(rows.n, 0);
   });
 });
+
+
+describe("stale attempt rows", () => {
+  it("are forgotten, not counted, when the same username fails again", async () => {
+    // `pruneStaleAttempts` only ran when `failures === 1` — i.e. for a new
+    // username. A stale row for a known name was read, incremented and earned a
+    // lock immediately: four failures a week ago plus today's locked the account.
+    const { limits, db } = await load();
+    db.prepare("DELETE FROM login_attempts").run();
+
+    const longAgo = T - limits.STALE_ATTEMPT_MS - 1000;
+    for (let i = 0; i < 4; i += 1) limits.registerFailure("alice", longAgo);
+
+    const after = limits.registerFailure("alice", T);
+
+    assert.equal(after.locked, false, "a stale row from a week ago locked the account");
+    const row = db
+      .prepare("SELECT failures FROM login_attempts WHERE username = ?")
+      .get("alice") as { failures: number };
+    assert.equal(row.failures, 1, "the stale count should have been discarded");
+  });
+});

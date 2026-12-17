@@ -89,7 +89,15 @@ export function pruneStaleAttempts(now = Date.now()): number {
  */
 export function registerFailure(username: string, now = Date.now()): LockState {
   const name = key(username);
-  const failures = (read(name)?.failures ?? 0) + 1;
+  const existing = read(name);
+
+  // A row older than the staleness window is not evidence of anything, so its
+  // count is ignored as if it were absent. `pruneStaleAttempts` only ran when
+  // `failures === 1` — i.e. for a *new* name — so a stale row for a known name
+  // was read, incremented, and immediately earned a lock: four failures a week
+  // ago plus one today locked the account at once.
+  const stale = existing !== undefined && existing.updated_at <= now - STALE_ATTEMPT_MS;
+  const failures = (stale ? 0 : (existing?.failures ?? 0)) + 1;
 
   // A new name is a new row, so clean up while the table is growing rather than
   // on a timer this process does not own.
